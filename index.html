@@ -344,11 +344,12 @@
           <tbody>
             <tr><td><strong>PUSH</strong></td><td><code>0x0</code></td><td><code>RB</code></td><td>Pushes <code>R[RB]</code> to stack address <code>SP - 1</code></td></tr>
             <tr><td><strong>POP</strong></td><td><code>0x1</code></td><td><code>RB</code></td><td>Pops value at <code>SP</code> into <code>R[RB]</code></td></tr>
-            <tr><td><strong>SHL</strong></td><td><code>0x2</code></td><td><code>RB, RC</code></td><td><code>R[RB] = R[RC] &lt;&lt; 1</code>.</td></tr>
+            <tr><td><strong>SHL</strong></td><td><code>0x2</code></td><td><code>RB, RC</code></td><td><code>R[RB] = R[RC] &lt;&lt; 1</code></td></tr>
             <tr><td><strong>SHR</strong></td><td><code>0x3</code></td><td><code>RB, RC</code></td><td><code>R[RB] = R[RC] &gt;&gt; 1</code></td></tr>
             <tr><td><strong>MOV</strong></td><td><code>0x4</code></td><td><code>RB, RC</code></td><td><code>R[RB] = R[RC]</code></td></tr>
             <tr><td><strong>CMP</strong></td><td><code>0x5</code></td><td><code>RB, RC</code></td><td>Compares <code>R[RB] - R[RC]</code></td></tr>
             <tr><td><strong>OUT</strong></td><td><code>0x6</code></td><td><code>RB</code></td><td>Outputs <code>R[RB]</code> to external output pins</td></tr>
+            <tr><td><strong>IN</strong></td><td><code>0x7</code></td><td><code>RB</code></td><td>Reads external input pins into <code>R[RB]</code> (<code>R[RB] = {8'h00, in_data}</code>)</td></tr>
           </tbody>
         </table>
       </div>
@@ -425,13 +426,17 @@
             <tr><td><code>ui_in[3]</code></td><td><code>cpu_en</code></td><td>Input</td><td>CPU Run Enable (1 = Run, 0 = Pause fetch)</td></tr>
             <tr><td><code>ui_in[4]</code></td><td><code>byte_select</code></td><td>Input</td><td>0 = Display Low Byte <code>[7:0]</code>, 1 = High Byte <code>[15:8]</code></td></tr>
             <tr><td><code>ui_in[5]</code></td><td><code>debug_select</code></td><td>Input</td><td>0 = Display <code>OUT</code> data register, 1 = Display <code>PC</code></td></tr>
-            <tr><td><code>ui_in[7:6]</code></td><td><code>spare</code></td><td>Input</td><td>Unused / Tied low</td></tr>
+            <tr><td><code>ui_in[6]</code></td><td><code>in_d0</code></td><td>Input</td><td>General-purpose data input bit 0 (used by <code>IN</code> instruction)</td></tr>
+            <tr><td><code>ui_in[7]</code></td><td><code>in_d1</code></td><td>Input</td><td>General-purpose data input bit 1 (used by <code>IN</code> instruction)</td></tr>
             <tr><td><code>uo_out[7:0]</code></td><td><code>out_d[7:0]</code></td><td>Output</td><td>Full 8-bit data output bus (latched <code>OUT</code> instruction data or <code>PC</code>)</td></tr>
-            <tr><td><code>uio_out[0]</code></td><td><code>cpu_halt</code></td><td>Output</td><td>High when CPU executes <code>HALT</code> (<code>0xE000</code>)</td></tr>
-            <tr><td><code>uio_out[1]</code></td><td><code>out_sig</code></td><td>Output</td><td>Pulses high for 1 clock cycle when <code>OUT</code> executes</td></tr>
-            <tr><td><code>uio_out[2]</code></td><td><code>prog_active</code></td><td>Output</td><td>High while SPI programming is active</td></tr>
-            <tr><td><code>uio_out[3]</code></td><td><code>mem_ready</code></td><td>Output</td><td>Memory read/write handshake signal</td></tr>
-            <tr><td><code>uio_out[7:4]</code></td><td><code>pc[3:0]</code></td><td>Output</td><td>Real-time lower 4 bits of Program Counter</td></tr>
+            <tr><td><code>uio[0]</code></td><td><code>cpu_halt</code></td><td>Output</td><td>High when CPU executes <code>HALT</code> (<code>0xE000</code>)</td></tr>
+            <tr><td><code>uio[1]</code></td><td><code>out_sig</code></td><td>Output</td><td>Pulses high for 1 clock cycle when <code>OUT</code> executes</td></tr>
+            <tr><td><code>uio[2]</code></td><td><code>prog_active</code></td><td>Output</td><td>High while SPI programming is active</td></tr>
+            <tr><td><code>uio[3]</code></td><td><code>mem_ready</code></td><td>Output</td><td>Internal memory read/write handshake signal</td></tr>
+            <tr><td><code>uio[4]</code></td><td><code>in_d2</code></td><td>Input</td><td>General-purpose data input bit 2 (used by <code>IN</code> instruction)</td></tr>
+            <tr><td><code>uio[5]</code></td><td><code>in_d3</code></td><td>Input</td><td>General-purpose data input bit 3 (used by <code>IN</code> instruction)</td></tr>
+            <tr><td><code>uio[6]</code></td><td><code>in_d4</code></td><td>Input</td><td>General-purpose data input bit 4 (used by <code>IN</code> instruction)</td></tr>
+            <tr><td><code>uio[7]</code></td><td><code>in_d5</code></td><td>Input</td><td>General-purpose data input bit 5 (used by <code>IN</code> instruction)</td></tr>
           </tbody>
         </table>
       </div>
