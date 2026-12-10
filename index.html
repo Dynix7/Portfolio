@@ -254,7 +254,7 @@
     <section id="about">
       <h2>What Is This Project?</h2>
       <p>
-        <strong>Dynoputer</strong> is a 32-bit CPU with 32-bit instruction, a 32-bit datapath, 32 registers (32-bits each), 256 x 32 bit internal SRAM, and programable using SPI.
+        <strong>Dynoputer</strong> is a 32-bit CPU with 32-bit instruction, a 32-bit datapath, 32 registers (32-bits each), 256 x 32 bit internal SRAM, memory-mapped peripherals (32-bit cycle counter &amp; UART TX), and programable using SPI.
       </p>
       <p>
         I pursued this project as a follow up to one of my previous projetcs, being a Chip-8 Emulator. From the Chip-8 emulator I already had an understanding of registers, opcodes, pointers, the stack, etc. With this, I gained a deeper understanding of how everything is actually implemented within hardware and a HDL. It is written in Verilog for the GlobalFoundries 180nm (GF180MCU) process via Tiny Tapeout.
@@ -278,13 +278,14 @@
     <section id="architecture">
       <h2>Architecture</h2>
       <ul>
-        <li><strong>Architecture</strong>: 32-bit word width + 32-bit instructions + Multi-cycle State Machine</li>
-        <li><strong>Registers</strong>: 32 general-purpose registers (32-bit each) with R0 acting as a zero register</li>
-        <li><strong>Stack</strong>: Dedicated Stack + Stack Pointer that grows down + Push, Pop, Call, and Ret Instructions</li>
-        <li><strong>Condition Flags</strong>: Zero and Carry Flags</li>
+        <li><strong>Architecture</strong>: 32-bit word width + 32-bit instructions + Multi-cycle State Machine (including sequential 32-bit <code>MUL</code>)</li>
+        <li><strong>Registers</strong>: 32 general-purpose registers (32-bit each) with <code>R0</code> acting as a hardwired zero register and <code>R2</code> aliased as the Stack Pointer (<code>SP</code>)</li>
+        <li><strong>Stack</strong>: Stack Pointer (<code>R2</code>) initialized at <code>0x0100</code> (grows down) + Push, Pop, Call, Call_Ptr, and Ret Instructions</li>
+        <li><strong>Comparisons &amp; Branching</strong>: Direct-compare branch instructions (<code>BEQ</code>–<code>BGEU</code>) and <code>SLT</code>/<code>SLTU</code>/<code>SLTI</code>/<code>SLTIU</code> set-less-than instructions</li>
         <li><strong>On-Chip Memory</strong>: Quad 256×8 SRAM macros to form a total of 256x32 SRAM for the CPU</li>
+        <li><strong>Peripherals (MMIO)</strong>: 32-bit free-running cycle counter (<code>0x1000</code>) and programmable-baud UART transmitter (<code>0x1010</code>–<code>0x1018</code>)</li>
         <li><strong>Programming Interface</strong>: SPI Slave Loader to write directly to SRAM with an external programmer</li>
-        <li><strong>Target Frequency</strong>: 20 MHz (50 ns clock period)</li>
+        <li><strong>Target Frequency</strong>: 10 MHz (100 ns clock period)</li>
       </ul>
     </section>
 
@@ -297,7 +298,7 @@
         <li><strong>J-Type (Jump)</strong>: <code>[31:26] Opcode</code> | <code>[25:0] Address</code></li>
       </ul>
 
-      <h3>Opcodes (<code>0x00</code> – <code>0x23</code>)</h3>
+      <h3>Opcodes (<code>0x00</code> – <code>0x2A</code>)</h3>
       <div class="table-wrap">
         <table>
           <thead>
@@ -314,7 +315,7 @@
             <tr><td><strong>ADD</strong></td><td><code>0x02</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = R[RB] + R[RC]</code></td></tr>
             <tr><td><strong>SUB</strong></td><td><code>0x03</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = R[RB] - R[RC]</code></td></tr>
             <tr><td><strong>ADDI</strong></td><td><code>0x04</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = R[RB] + sign_ext(Imm16)</code></td></tr>
-            <tr><td><strong>MUL</strong></td><td><code>0x05</code></td><td><code>RA, RB, RC</code></td><td>Reserved (<code>R[RA] = 0</code>)</td></tr>
+            <tr><td><strong>MUL</strong></td><td><code>0x05</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = (R[RB] * R[RC])[31:0]</code> (multi-cycle shift-and-add)</td></tr>
             <tr><td><strong>XOR</strong></td><td><code>0x06</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = R[RB] ^ R[RC]</code></td></tr>
             <tr><td><strong>AND</strong></td><td><code>0x07</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = R[RB] &amp; R[RC]</code></td></tr>
             <tr><td><strong>ANDI</strong></td><td><code>0x08</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = R[RB] &amp; {16'h0000, Imm16}</code></td></tr>
@@ -323,28 +324,56 @@
             <tr><td><strong>SHL</strong></td><td><code>0x0B</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = R[RB] &lt;&lt; R[RC][4:0]</code></td></tr>
             <tr><td><strong>SHR</strong></td><td><code>0x0C</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = R[RB] &gt;&gt; R[RC][4:0]</code></td></tr>
             <tr><td><strong>SRA</strong></td><td><code>0x0D</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = $signed(R[RB]) &gt;&gt;&gt; R[RC][4:0]</code></td></tr>
-            <tr><td><strong>LI</strong></td><td><code>0x0E</code></td><td><code>RA, Imm16</code></td><td><code>R[RA] = {16'h0000, Imm16}</code></td></tr>
-            <tr><td><strong>LUI</strong></td><td><code>0x0F</code></td><td><code>RA, Imm16</code></td><td><code>R[RA] = {Imm16, 16'h0000}</code></td></tr>
-            <tr><td><strong>LOAD</strong></td><td><code>0x10</code></td><td><code>RA, Imm16</code></td><td><code>R[RA] = Memory[{16'd0, Imm16}]</code></td></tr>
-            <tr><td><strong>STORE</strong></td><td><code>0x11</code></td><td><code>RB, Imm16</code></td><td><code>Memory[{16'd0, Imm16}] = R[RB]</code></td></tr>
-            <tr><td><strong>LDR_PTR</strong></td><td><code>0x12</code></td><td><code>RA, RB</code></td><td><code>R[RA] = Memory[R[RB]]</code></td></tr>
-            <tr><td><strong>STR_PTR</strong></td><td><code>0x13</code></td><td><code>RB, RC</code></td><td><code>Memory[R[RB]] = R[RC]</code></td></tr>
-            <tr><td><strong>PUSH</strong></td><td><code>0x14</code></td><td><code>RB</code></td><td>Pushes <code>R[RB]</code> to stack address <code>SP - 1</code></td></tr>
-            <tr><td><strong>POP</strong></td><td><code>0x15</code></td><td><code>RA</code></td><td>Pops value at <code>SP</code> into <code>R[RA]</code></td></tr>
-            <tr><td><strong>JMP</strong></td><td><code>0x16</code></td><td><code>Addr26</code></td><td><code>PC = {6'd0, Addr26}</code></td></tr>
-            <tr><td><strong>JMP_PTR</strong></td><td><code>0x17</code></td><td><code>RB</code></td><td><code>PC = R[RB]</code></td></tr>
-            <tr><td><strong>BEQ</strong></td><td><code>0x18</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] == R[RC]</code></td></tr>
-            <tr><td><strong>BNE</strong></td><td><code>0x19</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] != R[RC]</code></td></tr>
-            <tr><td><strong>BLT</strong></td><td><code>0x1A</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &lt; R[RC]</code> (signed)</td></tr>
-            <tr><td><strong>BGE</strong></td><td><code>0x1B</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &gt;= R[RC]</code> (signed)</td></tr>
-            <tr><td><strong>BLTU</strong></td><td><code>0x1C</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &lt; R[RC]</code> (unsigned)</td></tr>
-            <tr><td><strong>BGEU</strong></td><td><code>0x1D</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &gt;= R[RC]</code> (unsigned)</td></tr>
-            <tr><td><strong>CALL</strong></td><td><code>0x1E</code></td><td><code>Addr26</code></td><td>Pushes <code>PC + 1</code> to stack (<code>SP - 1</code>), <code>PC = {6'd0, Addr26}</code></td></tr>
-            <tr><td><strong>RET</strong></td><td><code>0x1F</code></td><td>None</td><td>Pops return address from stack (<code>SP</code>) into <code>PC</code></td></tr>
-            <tr><td><strong>MOV</strong></td><td><code>0x20</code></td><td><code>RA, RB</code></td><td><code>R[RA] = R[RB]</code></td></tr>
-            <tr><td><strong>CMP</strong></td><td><code>0x21</code></td><td><code>RB, RC</code></td><td>Compares <code>R[RB] - R[RC]</code></td></tr>
-            <tr><td><strong>IN</strong></td><td><code>0x22</code></td><td><code>RA</code></td><td>Reads external input pins into <code>R[RA]</code> (<code>R[RA] = {24'd0, in_data}</code>)</td></tr>
-            <tr><td><strong>OUT</strong></td><td><code>0x23</code></td><td><code>RB</code></td><td>Outputs <code>R[RB]</code> to external output pins</td></tr>
+            <tr><td><strong>SHLI</strong></td><td><code>0x0E</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = R[RB] &lt;&lt; Imm16[4:0]</code></td></tr>
+            <tr><td><strong>SHRI</strong></td><td><code>0x0F</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = R[RB] &gt;&gt; Imm16[4:0]</code></td></tr>
+            <tr><td><strong>SRAI</strong></td><td><code>0x10</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = $signed(R[RB]) &gt;&gt;&gt; Imm16[4:0]</code></td></tr>
+            <tr><td><strong>LI</strong></td><td><code>0x11</code></td><td><code>RA, Imm16</code></td><td><code>R[RA] = {16'h0000, Imm16}</code></td></tr>
+            <tr><td><strong>LUI</strong></td><td><code>0x12</code></td><td><code>RA, Imm16</code></td><td><code>R[RA] = {Imm16, 16'h0000}</code></td></tr>
+            <tr><td><strong>LW</strong></td><td><code>0x13</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = Memory[R[RB] + sign_ext(Imm16)]</code></td></tr>
+            <tr><td><strong>SW</strong></td><td><code>0x14</code></td><td><code>RA, RB, Imm16</code></td><td><code>Memory[R[RB] + sign_ext(Imm16)] = R[RA]</code></td></tr>
+            <tr><td><strong>ORI</strong></td><td><code>0x15</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = R[RB] | {16'h0000, Imm16}</code></td></tr>
+            <tr><td><strong>XORI</strong></td><td><code>0x16</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = R[RB] ^ {16'h0000, Imm16}</code></td></tr>
+            <tr><td><strong>PUSH</strong></td><td><code>0x17</code></td><td><code>RB</code></td><td>Pushes <code>R[RB]</code> to stack address <code>R2 - 1</code>, <code>R2 -= 1</code></td></tr>
+            <tr><td><strong>POP</strong></td><td><code>0x18</code></td><td><code>RA</code></td><td>Pops value at <code>R2</code> into <code>R[RA]</code>, <code>R2 += 1</code></td></tr>
+            <tr><td><strong>JMP</strong></td><td><code>0x19</code></td><td><code>Addr26</code></td><td><code>PC = {6'd0, Addr26}</code></td></tr>
+            <tr><td><strong>JMP_PTR</strong></td><td><code>0x1A</code></td><td><code>RB</code></td><td><code>PC = R[RB]</code></td></tr>
+            <tr><td><strong>BEQ</strong></td><td><code>0x1B</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] == R[RC]</code></td></tr>
+            <tr><td><strong>BNE</strong></td><td><code>0x1C</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] != R[RC]</code></td></tr>
+            <tr><td><strong>BLT</strong></td><td><code>0x1D</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &lt; R[RC]</code> (signed)</td></tr>
+            <tr><td><strong>BGE</strong></td><td><code>0x1E</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &gt;= R[RC]</code> (signed)</td></tr>
+            <tr><td><strong>BLTU</strong></td><td><code>0x1F</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &lt; R[RC]</code> (unsigned)</td></tr>
+            <tr><td><strong>BGEU</strong></td><td><code>0x20</code></td><td><code>RB, RC, Imm16</code></td><td>Branch <code>PC += sign_ext(Imm16)</code> if <code>R[RB] &gt;= R[RC]</code> (unsigned)</td></tr>
+            <tr><td><strong>CALL</strong></td><td><code>0x21</code></td><td><code>Addr26</code></td><td>Pushes <code>PC + 1</code> to stack (<code>R2 - 1</code>), <code>PC = {6'd0, Addr26}</code></td></tr>
+            <tr><td><strong>RET</strong></td><td><code>0x22</code></td><td>None</td><td>Pops return address from stack (<code>R2</code>) into <code>PC</code></td></tr>
+            <tr><td><strong>MOV</strong></td><td><code>0x23</code></td><td><code>RA, RB</code></td><td><code>R[RA] = R[RB]</code></td></tr>
+            <tr><td><strong>CALL_PTR</strong></td><td><code>0x24</code></td><td><code>RB</code></td><td>Pushes <code>PC + 1</code> to stack (<code>R2 - 1</code>), <code>PC = R[RB]</code></td></tr>
+            <tr><td><strong>IN</strong></td><td><code>0x25</code></td><td><code>RA</code></td><td>Reads external input pins into <code>R[RA]</code> (<code>R[RA] = {24'd0, in_data}</code>)</td></tr>
+            <tr><td><strong>OUT</strong></td><td><code>0x26</code></td><td><code>RB</code></td><td>Outputs <code>R[RB]</code> to external output pins</td></tr>
+            <tr><td><strong>SLT</strong></td><td><code>0x27</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = ($signed(R[RB]) &lt; $signed(R[RC])) ? 1 : 0</code></td></tr>
+            <tr><td><strong>SLTU</strong></td><td><code>0x28</code></td><td><code>RA, RB, RC</code></td><td><code>R[RA] = (R[RB] &lt; R[RC]) ? 1 : 0</code></td></tr>
+            <tr><td><strong>SLTI</strong></td><td><code>0x29</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = ($signed(R[RB]) &lt; $signed(sign_ext(Imm16))) ? 1 : 0</code></td></tr>
+            <tr><td><strong>SLTIU</strong></td><td><code>0x2A</code></td><td><code>RA, RB, Imm16</code></td><td><code>R[RA] = (R[RB] &lt; sign_ext(Imm16)) ? 1 : 0</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Memory Map (Word-Addressed)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Word Address</th>
+              <th>Hardware Target</th>
+              <th>Access</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>0x0000 – 0x00FF</code></td><td>On-Chip SRAM</td><td>R/W</td><td>256 × 32-bit word RAM (1 KB total)</td></tr>
+            <tr><td><code>0x1000</code></td><td>Cycle Counter</td><td>R</td><td>Free-running 32-bit clock cycle counter</td></tr>
+            <tr><td><code>0x1010</code></td><td>UART TX Data</td><td>W</td><td>Writing <code>[7:0]</code> transmits byte on <code>uio[4]</code> (<code>8N1</code>)</td></tr>
+            <tr><td><code>0x1014</code></td><td>UART Status</td><td>R</td><td>Bit <code>0</code>: <code>tx_busy</code> (<code>1</code> = transmitting, <code>0</code> = ready)</td></tr>
+            <tr><td><code>0x1018</code></td><td>UART Baud Divisor</td><td>R/W</td><td><code>[15:0]</code> clocks per bit (default <code>87</code> ≈ 115,200 baud @ 10 MHz)</td></tr>
           </tbody>
         </table>
       </div>
@@ -356,8 +385,8 @@
       <h3>1. tt_um_Dynoputer (Top Module)</h3>
       <ul>
         <li>Connects the design to IO.</li>
-        <li>Manages the connections between modules</li>
-        <li>Memory Bus Multiplexer for control for the SRAM between the SPI_Programmer and the CPU.</li>
+        <li>Manages the connections between modules.</li>
+        <li>Memory Bus Multiplexer for control of the SRAM between <code>SPI_Programmer</code> and <code>CPU32_Core</code>, plus an MMIO bus decoder (<code>&gt;= 0x1000</code>) for the 32-bit cycle counter and <code>UART_TX</code>.</li>
         <li>Output Latch &amp; Multiplexer: Allows toggling between all 4 bytes of the 32-bit <code>OUT</code> register or the Program Counter using <code>byte_select[1:0]</code> and <code>debug_select</code>.</li>
       </ul>
 
@@ -366,14 +395,15 @@
       <ul>
         <li><strong>STATE_FETCH_REQ</strong>: Requests memory at <code>pc</code></li>
         <li><strong>STATE_FETCH_WAIT</strong>: Awaits <code>mem_ready</code> handshake from SRAM Wrapper</li>
-        <li><strong>STATE_EXEC</strong>: Decodes opcode, performs ALU operations, does branching, and queues memory operations</li>
-        <li><strong>STATE_MEM_WAIT</strong>: Completes data load, store, push, pop, call, or ret operations with SRAM.</li>
+        <li><strong>STATE_EXEC</strong>: Decodes opcode, performs ALU operations, does branching, and queues memory or multiply operations</li>
+        <li><strong>STATE_MEM_WAIT</strong>: Completes data load, store, push, pop, call, call_ptr, or ret operations with SRAM/MMIO.</li>
+        <li><strong>STATE_MUL</strong>: Executes sequential 32-cycle shift-and-add multiplication (with early exit when remaining multiplier bits are zero).</li>
         <li><strong>STATE_HALT</strong>: Halts execution, and raises <code>cpu_halt</code> pin.</li>
       </ul>
       <ul>
-        <li>For optimization it features a muxed ALU output in a separate <code>always @(*)</code> loop to reduce the amount of flip flops.</li>
-        <li>There is also a mux for the program counter in a separate <code>always @(*)</code> loop to advance the pc depending on the instruction.</li>
-        <li>The Stack Pointer starts at the top (255) and grows down, it points at the last space with data stored.</li>
+        <li>For optimization it features a muxed ALU output in a separate <code>always @(*)</code> block and shared add/subtract/bitwise/shift datapaths to reduce area.</li>
+        <li>There is also a mux for the program counter in a separate <code>always @(*)</code> block to advance <code>pc</code> depending on the instruction.</li>
+        <li>The Stack Pointer is aliased to <code>R2</code> (<code>regs[2]</code>), starts at <code>0x0100</code>, and grows down (first push lands at <code>255</code> / <code>0xFF</code>).</li>
       </ul>
 
       <h3>3. SPI_Programmer.v</h3>
@@ -400,6 +430,13 @@
         <li><code>sram_inst_3</code>: Stores Byte 3 (<code>D[31:24]</code>, MSB).</li>
         <li>This allows for the CPU to address 32 bits with one address and prevents a multi-cycle instruction fetch</li>
         <li>Generates a 1-cycle <code>mem_ready</code> handshake acknowledging reads and writes.</li>
+      </ul>
+
+      <h3>5. UART_TX.v</h3>
+      <p>Provides serial transmit (<code>8N1</code>) mapped to MMIO (<code>0x1010</code>–<code>0x1018</code>) and routed to <code>uio_out[4]</code>:</p>
+      <ul>
+        <li>Defaults to a baud divisor of <code>87</code> (~115,200 baud at 10 MHz), adjustable at runtime via <code>0x1018</code>.</li>
+        <li>Exposes a <code>tx_busy</code> status bit at <code>0x1014</code> for polling before transmitting the next character.</li>
       </ul>
     </section>
 
@@ -430,10 +467,10 @@
             <tr><td><code>uio[1]</code></td><td><code>out_sig</code></td><td>Output</td><td>Pulses high for 1 clock cycle when <code>OUT</code> executes</td></tr>
             <tr><td><code>uio[2]</code></td><td><code>prog_active</code></td><td>Output</td><td>High while SPI programming is active</td></tr>
             <tr><td><code>uio[3]</code></td><td><code>mem_ready</code></td><td>Output</td><td>Internal memory read/write handshake signal</td></tr>
-            <tr><td><code>uio[4]</code></td><td><code>in_d1</code></td><td>Input</td><td>General-purpose data input bit 1 (used by <code>IN</code> instruction)</td></tr>
-            <tr><td><code>uio[5]</code></td><td><code>in_d2</code></td><td>Input</td><td>General-purpose data input bit 2 (used by <code>IN</code> instruction)</td></tr>
-            <tr><td><code>uio[6]</code></td><td><code>in_d3</code></td><td>Input</td><td>General-purpose data input bit 3 (used by <code>IN</code> instruction)</td></tr>
-            <tr><td><code>uio[7]</code></td><td><code>in_d4</code></td><td>Input</td><td>General-purpose data input bit 4 (used by <code>IN</code> instruction)</td></tr>
+            <tr><td><code>uio[4]</code></td><td><code>uart_tx</code></td><td>Output</td><td>UART TX serial output (<code>8N1</code>)</td></tr>
+            <tr><td><code>uio[5]</code></td><td><code>in_d1</code></td><td>Input</td><td>General-purpose data input bit 1 (used by <code>IN</code> instruction)</td></tr>
+            <tr><td><code>uio[6]</code></td><td><code>in_d2</code></td><td>Input</td><td>General-purpose data input bit 2 (used by <code>IN</code> instruction)</td></tr>
+            <tr><td><code>uio[7]</code></td><td><code>in_d3</code></td><td>Input</td><td>General-purpose data input bit 3 (used by <code>IN</code> instruction)</td></tr>
           </tbody>
         </table>
       </div>
@@ -443,15 +480,15 @@
       <h2>Testing &amp; Verification</h2>
       <p>Automated testing is performed using <strong>Cocotb</strong> in test.py:</p>
       <ol>
-        <li><strong>System Reset</strong>: DUT is reset for 5 clock cycles at 20 MHz.</li>
+        <li><strong>System Reset</strong>: DUT is reset for 5 clock cycles.</li>
         <li>
           <strong>SPI Loading</strong>: The testbench initiates an SPI transaction:
           <ul>
             <li>Starting Address: <code>0x00</code></li>
-            <li><code>0x38200014</code> = <code>LI  R1, 20</code> (Load 20 into R1)</li>
-            <li><code>0x3840001E</code> = <code>LI  R2, 30</code> (Load 30 into R2)</li>
+            <li><code>0x44200014</code> = <code>LI  R1, 20</code> (Load 20 into R1)</li>
+            <li><code>0x4440001E</code> = <code>LI  R2, 30</code> (Load 30 into R2)</li>
             <li><code>0x08611000</code> = <code>ADD R3, R1, R2</code> (R3 = 20 + 30 = 50)</li>
-            <li><code>0x8C030000</code> = <code>OUT R3</code> (Output R3 to external pins)</li>
+            <li><code>0x98030000</code> = <code>OUT R3</code> (Output R3 to external pins)</li>
             <li><code>0x04000000</code> = <code>HALT</code> (Halt CPU)</li>
           </ul>
         </li>
